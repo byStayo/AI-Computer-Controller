@@ -242,7 +242,11 @@ const ChatBox: React.FC<ChatBoxProps> = ({
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      for await (const partial of streamText(reply, { signal: controller.signal })) {
+      for await (const partial of streamText(reply, {
+        chunkSize: 2,
+        delayMs: 28,
+        signal: controller.signal,
+      })) {
         updateMessage(id, { text: partial, isStreaming: true });
       }
       updateMessage(id, { isStreaming: false });
@@ -301,6 +305,8 @@ const ChatBox: React.FC<ChatBoxProps> = ({
   };
 
   const canSend = (mode === 'demo' || (isConnected && !!ws)) && !isGenerating;
+
+  const hasConversation = messages.some((m) => m.sender === 'user' || m.sender === 'ai');
 
   return (
     <div className="flex flex-col h-full max-h-screen overflow-hidden relative">
@@ -365,8 +371,14 @@ const ChatBox: React.FC<ChatBoxProps> = ({
       </header>
 
       <div className="relative z-10 flex-grow overflow-y-auto px-3 sm:px-5 py-4 space-y-3.5">
-        {messages.length === 0 && (
-          <div className="h-full min-h-[50vh] flex flex-col items-center justify-center text-center px-4 animate-fade-in">
+        {messages
+          .filter((m) => m.sender === 'system')
+          .map((msg) => (
+            <MessageBubble key={msg.id} message={msg} />
+          ))}
+
+        {!hasConversation && (
+          <div className="min-h-[45vh] flex flex-col items-center justify-center text-center px-4 animate-fade-in">
             <div className="w-16 h-16 rounded-2xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center mb-5 animate-pulse-soft">
               <FiZap className="text-teal-300" size={28} />
             </div>
@@ -391,9 +403,11 @@ const ChatBox: React.FC<ChatBoxProps> = ({
           </div>
         )}
 
-        {messages.map((msg) => (
-          <MessageBubble key={msg.id} message={msg} />
-        ))}
+        {messages
+          .filter((m) => m.sender !== 'system')
+          .map((msg) => (
+            <MessageBubble key={msg.id} message={msg} />
+          ))}
 
         {isGenerating && !messages.some((m) => m.isStreaming) && (
           <div className="flex justify-start animate-rise">
