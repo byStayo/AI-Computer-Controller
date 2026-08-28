@@ -7,23 +7,25 @@ interface VideoCanvasProps {
 
 const VideoCanvas: React.FC<VideoCanvasProps> = ({ streamUrl, showStream }) => {
   if (!showStream || !streamUrl) {
-    return null; // Don't render if stream is hidden or URL is not available
+    return null;
   }
 
   return (
-    <div className="fixed bottom-4 right-4 w-64 h-auto bg-black border-2 border-sky-500 shadow-2xl rounded-lg overflow-hidden z-50 group">
-      <img 
-        src={streamUrl} 
-        alt="Desktop Stream" 
+    <div className="fixed bottom-4 right-4 w-64 h-auto bg-black border border-teal-500/60 shadow-2xl rounded-xl overflow-hidden z-50 group animate-rise">
+      <img
+        src={streamUrl}
+        alt="Desktop Stream"
         className="w-full h-full object-contain aspect-video"
         onError={(e) => {
-          console.error("Stream error:", e);
-          // Optionally display a placeholder or error message on the img itself or parent div
-          // e.currentTarget.src = 'placeholder_error_image.png'; // If you have one
+          console.error('Stream error:', e);
         }}
       />
-      <div className="absolute top-0 right-0 bg-black bg-opacity-50 text-white text-xs px-2 py-1 group-hover:opacity-100 opacity-0 transition-opacity duration-200">
-        Live View
+      <div className="absolute top-0 left-0 right-0 flex justify-between items-center bg-gradient-to-b from-black/70 to-transparent text-white text-[10px] uppercase tracking-wider px-2 py-1.5">
+        <span className="flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+          Live
+        </span>
+        <span className="opacity-70">Desktop</span>
       </div>
     </div>
   );

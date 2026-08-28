@@ -141,48 +141,60 @@ async def websocket_endpoint(websocket: WebSocket, user_sub: str = Depends(get_c
             logger.debug(f"Msg from {ws_id}: Type={msg_type}, Payload={payload}")
 
             if msg_type == "command":
-                command_text = payload.get("text")
-                # For SAFE mode, the plan would be sent from OI, then user confirms here.
-                # For YOLO, command goes straight to OI for execution.
-                
-                # Interact with Open Interpreter Server
-                # This is a simplified interaction. OI's actual /chat or /execute API might be more complex.
+                command_text = payload.get("text") or ""
+                # Signal the client immediately so generation UI is never blank.
+                await websocket.send_json({"type": "generation_start", "payload": {}})
+
                 oi_response_data = None
-                async with httpx.AsyncClient(timeout=300.0) as client: # 5 min timeout
+                assistant_reply = None
+                async with httpx.AsyncClient(timeout=300.0) as client:
                     try:
-                        # Construct message for OI server
-                        # OI server may manage conversations internally, or we pass a conversation_id
-                        # Example using OI's /chat endpoint format (hypothetical)
                         oi_payload = {
                             "messages": [{"role": "user", "content": command_text}],
-                            # "conversation_id": active_ws_connections[ws_id].get("oi_conversation_id") # If OI supports it
-                            # Model/provider selection should be handled by the patched OI instance itself via env vars
                         }
                         response = await client.post(f"{OI_SERVER_URL}/chat", json=oi_payload)
-                        response.raise_for_status() # Raise an exception for bad status codes
+                        response.raise_for_status()
                         oi_response_data = response.json()
                     except httpx.RequestError as e:
                         logger.error(f"OI Server Request Error: {e}")
-                        await websocket.send_json({"type": "error", "payload": f"Failed to connect to Open Interpreter: {e}"})
-                        continue
+                        assistant_reply = (
+                            f"Open Interpreter is unreachable (`{e}`).\n\n"
+                            f"I still received your command:\n> {command_text}\n\n"
+                            "Start the OI server or use the PWA demo mode to verify streamed generation."
+                        )
                     except httpx.HTTPStatusError as e:
                         logger.error(f"OI Server HTTP Error: {e.response.status_code} - {e.response.text}")
-                        await websocket.send_json({"type": "error", "payload": f"Open Interpreter error: {e.response.status_code} - {e.response.text}"})
-                        continue
+                        assistant_reply = (
+                            f"Open Interpreter returned HTTP {e.response.status_code}.\n\n"
+                            f"Command was: {command_text}"
+                        )
                     except Exception as e:
                         logger.error(f"Error processing OI response: {e}")
-                        await websocket.send_json({"type": "error", "payload": f"Error processing OI response: {e}"})
-                        continue
-                
+                        assistant_reply = f"Error while talking to Open Interpreter: {e}"
+
                 if oi_response_data:
-                    # Assume oi_response_data = {"messages": [{"role": "assistant", "content": "..."}], "conversation_id": "..."}
-                    # This is a highly simplified model of OI's output.
-                    # OI usually yields multiple message types (code, execution, confirmation requests).
-                    assistant_reply = next((m["content"] for m in oi_response_data.get("messages", []) if m["role"] == "assistant"), "No reply from assistant.")
-                    await websocket.send_json({"type": "response", "payload": {"text": assistant_reply}})
-                    # Update conversation ID if OI provides it
+                    assistant_reply = next(
+                        (m["content"] for m in oi_response_data.get("messages", []) if m["role"] == "assistant"),
+                        "No reply from assistant.",
+                    )
                     if "conversation_id" in oi_response_data:
                         active_ws_connections[ws_id]["oi_conversation_id"] = oi_response_data["conversation_id"]
+
+                if assistant_reply:
+                    # Stream chunks so the client can render a live generation cursor.
+                    chunk_size = 24
+                    for i in range(0, len(assistant_reply), chunk_size):
+                        delta = assistant_reply[i:i + chunk_size]
+                        await websocket.send_json({
+                            "type": "generation_delta",
+                            "payload": {"delta": delta, "streaming": True},
+                        })
+                        await asyncio.sleep(0.02)
+                    await websocket.send_json({
+                        "type": "response",
+                        "payload": {"text": assistant_reply, "streaming": False},
+                    })
+                await websocket.send_json({"type": "generation_end", "payload": {}})
 
             elif msg_type == "control_stream":
                 action = payload.get("action")
